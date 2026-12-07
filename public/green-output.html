@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PSPL空间虚拟直播助手 · 直播输出</title>
+  <script>
+    if (new URLSearchParams(location.search).has('obs')) document.documentElement.dataset.output = 'obs';
+  </script>
+  <style>
+    :root { color-scheme: dark; --ink: #f0f6ff; --muted: #bac8d9; --accent: #82f1f5;
+      --surface: rgb(23 32 46 / 92%); --line: rgb(213 234 255 / 17%); font: 15px/1.45 system-ui, sans-serif; }
+    html, body, main { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #00ff00; }
+    canvas { display: block; width: 100%; height: 100%; filter: brightness(1.16); }
+    #status { position: absolute; inset: auto 1rem 1rem; width: fit-content; margin: auto; padding: .5rem .85rem;
+      border-radius: 999px; background: var(--surface); color: var(--ink); }
+    #web-controls { position: fixed; top: 16px; right: 16px; display: flex; flex-wrap: wrap;
+      justify-content: flex-end; gap: 4px; padding: 5px; box-sizing: border-box; max-width: calc(100% - 32px);
+      border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+      backdrop-filter: blur(20px) saturate(.65); box-shadow: 0 6px 20px #05122138;
+      opacity: 0; pointer-events: none; transition: opacity .16s ease; }
+    .controls-visible #web-controls, #web-controls:focus-within, #web-controls:hover {
+      opacity: 1; pointer-events: auto;
+    }
+    @media (pointer: coarse) { #web-controls { opacity: 1; pointer-events: auto; } }
+    @media (prefers-reduced-motion: reduce) { #web-controls { transition: none; } }
+    html[data-output="obs"], html[data-output="obs"] body, html[data-output="obs"] main { background: transparent; }
+    html[data-output="obs"] :is(#web-controls, #status) { display: none; }
+    button, input, input::file-selector-button { font: inherit; }
+    button, input::file-selector-button { min-height: 40px; border: 0; border-radius: 999px;
+      padding: .5rem .9rem; background: rgb(229 240 254 / 12%); color: var(--ink); cursor: pointer; }
+    button:hover:not(:disabled), input::file-selector-button:hover { background: rgb(229 240 254 / 22%); }
+    button.primary { background: var(--accent); color: #082629; font-weight: 650; }
+    button.primary:hover:not(:disabled) { background: #bcfbfd; }
+    button:disabled { opacity: .55; cursor: default; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    dialog { box-sizing: border-box; width: min(440px, calc(100% - 32px)); max-height: calc(100% - 32px);
+      border: 1px solid var(--line); border-radius: 28px; background: var(--surface); color: var(--ink);
+      backdrop-filter: blur(28px) saturate(.7); box-shadow: 0 16px 54px #07132080; padding: 24px; }
+    dialog::backdrop { background: #09132194; }
+    dialog header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    dialog h1 { margin: 0; font-size: 1.4rem; line-height: 1.2; }
+    dialog h2 { margin: 0 0 10px; font-size: 1rem; }
+    dialog form { display: grid; gap: 12px; margin-top: 14px; }
+    dialog input { min-width: 0; }
+    dialog input:is([type=password], [type=url]) { box-sizing: border-box; width: 100%; padding: 10px 14px; border-radius: 14px;
+      border: 1px solid var(--line); background: #e5f0fe14; color: var(--ink); }
+    dialog p { margin: 12px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+    dialog p:empty { display: none; }
+    progress { width: 100%; accent-color: var(--accent); }
+    .model-library { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 14px; }
+    #model-list { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; max-height: 170px; overflow: auto; }
+    #model-list li, .confirm-actions { display: flex; align-items: center; gap: 8px; }
+    #model-list li { justify-content: space-between; padding: 6px 2px; }
+    #model-list li div { min-width: 0; overflow-wrap: anywhere; }
+    #model-list small { display: block; color: var(--muted); }
+    #model-list button { flex: none; }
+    .confirm-actions { margin-top: 10px; justify-content: flex-end; }
+    button.danger { color: #ffc0c5; }
+  </style>
+  <script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+  <script type="module" src="/green-output.mjs"></script>
+</head>
+<body>
+  <main aria-label="PSPL 绿幕角色"></main>
+  <p id="status" role="status">正在连接 PSPL…</p>
+  <nav id="web-controls" aria-label="PSPL 网页控制">
+    <button type="button" data-open="upload-dialog">上传模型</button>
+    <button type="button" data-open="chat-dialog">B 站弹幕</button>
+    <button type="button" id="copy-obs">复制 OBS 透明源链接</button>
+  </nav>
+  <dialog id="obs-dialog" aria-labelledby="obs-title">
+    <header><h1 id="obs-title">OBS 透明源链接</h1><button type="button" data-close>关闭</button></header>
+    <p><label for="obs-link">复制以下链接并添加到 OBS 的浏览器源。</label></p>
+    <input id="obs-link" type="url" readonly>
+  </dialog>
+  <dialog id="upload-dialog" aria-labelledby="upload-title">
+    <header><h1 id="upload-title">上传模型</h1><button type="button" data-close>关闭</button></header>
+    <p>Live2D ZIP 最多 96 MB，VRM 和 GLB 最多 512 MB。</p>
+    <form id="upload-form" method="dialog">
+      <label for="model-file">模型文件</label>
+      <input id="model-file" type="file" accept=".zip,.vrm,.glb" required>
+      <button class="primary" type="submit">上传到 PSPL</button>
+      <progress id="upload-progress" max="100" value="0" aria-label="上传进度" hidden></progress>
+    </form>
+    <p id="upload-status" role="status"></p>
+    <section class="model-library" aria-labelledby="models-title">
+      <h2 id="models-title">自定义模型</h2>
+      <ul id="model-list"></ul>
+      <p id="model-status" role="status"></p>
+      <div id="delete-confirm" hidden>
+        <p id="delete-label"></p>
+        <div class="confirm-actions">
+          <button id="delete-cancel" type="button">取消</button>
+          <button id="delete-apply" class="danger" type="button">确认删除</button>
+        </div>
+      </div>
+    </section>
+  </dialog>
+  <dialog id="chat-dialog" aria-labelledby="chat-title">
+    <header><h1 id="chat-title">B 站弹幕</h1><button type="button" data-close>关闭</button></header>
+    <form id="chat-form" method="dialog" autocomplete="off">
+      <label for="identity-code">主播身份码</label>
+      <input id="identity-code" type="password" maxlength="128" autocomplete="off" spellcheck="false">
+      <button class="primary" type="submit">连接直播间</button>
+    </form>
+    <p id="chat-status" role="status"></p>
+  </dialog>
+</body>
+</html>

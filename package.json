@@ -1,0 +1,16 @@
+{
+  "name": "pspl-spatial-preview",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "3.6.1",
+    "fflate": "0.8.2",
+    "pixi-live2d-display": "0.4.0",
+    "pixi.js": "6.5.10",
+    "three": "0.180.0"
+  }
+}

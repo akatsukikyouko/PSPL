@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100e1c">
+  <title>PSPL空间虚拟直播助手</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <main class="space" id="space" aria-label="空间预览">
+    <div class="floor" aria-hidden="true"></div>
+    <header class="scene-header">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>PSPL<span class="brand-sub">空间虚拟直播助手</span></span></div>
+      <div class="scene-actions"><span class="scene-mode"><i></i> Shared Space 预览</span><button id="reset-layout" class="reset" type="button">↺ <span>重置布局</span></button></div>
+    </header>
+
+    <section class="avatar spatial-object" id="avatar" aria-label="独立悬浮角色">
+      <div class="avatar-stage">
+        <div class="avatar-aura" aria-hidden="true"></div>
+        <div class="halo" aria-hidden="true"></div>
+        <div class="orbit orbit-one" aria-hidden="true"></div>
+        <div class="orbit orbit-two" aria-hidden="true"></div>
+        <div class="avatar-art" id="avatar-art"><img class="portrait" id="avatar-poster" src="./assets/avatar.png" alt="银色短发的示例虚拟角色" draggable="false"></div>
+      </div>
+      <button class="avatar-grip" id="avatar-grip" type="button" aria-label="移动悬浮角色，可使用方向键" title="拖动角色，或使用方向键"><span class="grip-dots" aria-hidden="true"></span><span>悬浮角色</span><span class="grip-divider"></span><span class="avatar-demo">示例</span></button>
+      <button class="avatar-size" type="button" id="avatar-size" aria-label="调整角色大小" title="切换角色大小">↗</button>
+      <button class="avatar-size avatar-import" type="button" id="open-model" aria-label="导入角色">＋</button>
+    </section>
+
+    <section class="console spatial-object" id="console" aria-labelledby="console-title">
+      <div class="console-top">
+        <div class="console-mark" aria-hidden="true"><span></span></div>
+        <div><span class="eyebrow">TRACKING CONSOLE</span><h1 id="console-title">面捕控制台</h1></div>
+        <button id="console-grip" class="console-grip" type="button" aria-label="移动面捕控制台，可使用方向键" title="拖动窗口，或使用方向键"><span class="grip-dots" aria-hidden="true"></span></button>
+      </div>
+
+      <div class="console-body">
+        <div class="tracking-header"><span class="live-dot" aria-hidden="true"></span><span id="tracking-status">模拟追踪</span><span class="tracking-format">ARKit 52 <span>·</span> 模拟源</span></div>
+        <div class="meters" id="meters">
+          <div class="meter" data-coefficient="eyeBlinkLeft"><div class="meter-label"><span>左眼闭合</span><output>00<span>%</span></output></div><progress max="1" value="0" aria-label="左眼闭合"></progress></div>
+          <div class="meter" data-coefficient="eyeBlinkRight"><div class="meter-label"><span>右眼闭合</span><output>00<span>%</span></output></div><progress max="1" value="0" aria-label="右眼闭合"></progress></div>
+          <div class="meter" data-coefficient="jawOpen"><div class="meter-label"><span>下颌张开</span><output>00<span>%</span></output></div><progress max="1" value="0" aria-label="下颌张开"></progress></div>
+          <div class="meter" data-coefficient="mouthSmileLeft"><div class="meter-label"><span>左侧微笑</span><output>00<span>%</span></output></div><progress max="1" value="0" aria-label="左侧微笑"></progress></div>
+        </div>
+
+        <div class="expression-controls" aria-label="模拟表情">
+          <button type="button" data-expression="neutral" aria-pressed="false">中性</button><button type="button" data-expression="blink" aria-pressed="false">眨眼</button><button type="button" data-expression="mouth" aria-pressed="false">张嘴</button><button type="button" data-expression="smile" aria-pressed="false">微笑</button>
+        </div>
+
+        <div class="output-heading"><h2>桌面输出</h2><span id="output-summary">待连接</span></div>
+        <div class="services">
+          <button type="button" class="service" data-protocol="vts"><span class="service-icon vts-icon" aria-hidden="true">V</span><span><strong>VTube Studio</strong><small>WebSocket</small></span><span class="service-arrow" aria-hidden="true">↗</span></button>
+          <button type="button" class="service" data-protocol="vmc"><span class="service-icon warudo-icon" aria-hidden="true">W</span><span><strong>Warudo</strong><small>VMC / OSC</small></span><span class="service-arrow" aria-hidden="true">↗</span></button>
+        </div>
+      </div>
+
+      <div class="console-bottom">
+        <button type="button" class="playback" id="playback" aria-pressed="true"><span aria-hidden="true" id="playback-symbol">Ⅱ</span><span id="playback-label">暂停演示</span></button>
+        <button type="button" class="resize" id="resize" aria-label="缩放窗口，可使用方向键" title="拖动缩放，或使用方向键">⤡</button>
+      </div>
+    </section>
+
+    <section class="chat spatial-object" id="chat" aria-labelledby="chat-title">
+      <div class="chat-top"><div><h2 id="chat-title">B 站弹幕</h2><div class="chat-status" id="chat-status"><i></i><span>演示弹幕</span></div></div><button class="console-grip" id="chat-grip" type="button" aria-label="移动弹幕窗，可使用方向键" title="拖动弹幕窗，或使用方向键"><span class="grip-dots" aria-hidden="true"></span></button></div>
+      <ul class="chat-messages" id="chat-messages" aria-label="直播弹幕" aria-live="off"></ul>
+    </section>
+  </main>
+
+  <dialog id="packet-dialog" aria-labelledby="packet-title">
+    <div class="dialog-head"><div><div class="eyebrow">桌面输出</div><h2 id="packet-title"></h2></div><form method="dialog"><button type="submit" class="close" aria-label="关闭预览">×</button></form></div>
+    <form class="packet-options output-options" id="output-form"><label for="output-port">端口</label><input id="output-port" type="number" min="1024" max="65535" required><span id="packet-options" hidden><label for="vrm-version">格式</label><select id="vrm-version"><option value="0.x">VRM 0.x</option><option value="1.0">VRM 1.0</option><option value="arkit">ARKit 52</option></select></span><button type="submit" id="connect-output">开始输出</button></form>
+    <p class="inline-status" id="output-status" role="status"></p>
+    <details><summary>查看当前帧</summary><pre id="packet-json" tabindex="0"></pre></details>
+  </dialog>
+
+  <dialog id="model-dialog" aria-labelledby="model-dialog-title">
+    <div class="dialog-head"><div><div class="eyebrow">AVATAR</div><h2 id="model-dialog-title">导入角色</h2></div><form method="dialog"><button type="submit" class="close" aria-label="关闭">×</button></form></div>
+    <div class="model-choices">
+      <label>VRM 模型或模型 ZIP<input id="model-file" type="file" accept=".vrm,.zip"></label>
+      <label>Live2D 模型目录<input id="model-folder" type="file" webkitdirectory multiple></label>
+      <button type="button" id="reset-model">恢复示例立绘</button>
+    </div>
+    <form class="model-choices" id="archive-form" hidden><label>选择 ZIP 内的模型<select id="archive-model" required></select></label><button type="submit">载入所选模型</button></form>
+    <p class="inline-status" id="model-status" role="status">Live2D 支持带有 .model3.json 的 Cubism 模型。</p>
+  </dialog>
+
+</body>
+</html>
