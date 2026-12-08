@@ -49,7 +49,7 @@ internal fun FirstPersonVrmHands(state: StudioState, onStatus: (String) -> Unit)
         modifier = Modifier.size(1.dp),
         initial = { content, _ ->
             try {
-                val files = withContext(Dispatchers.IO) { prepareVrmHandMeshes(context, source) }
+                val files = withContext(Dispatchers.IO) { prepareVrmHandMeshes(context, source, state.builtInVrm) }
                 content.addEntity(scene)
                 val left = WorldVrmHand(scene, loadMesh(files.left), files.layout, "left")
                 val right = WorldVrmHand(scene, loadMesh(files.right), files.layout, "right")

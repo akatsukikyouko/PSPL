@@ -25,7 +25,10 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sin
 
-internal const val vrmPreviewAsset = "local/spatial-avatar.vrm"
+internal enum class BuiltInVrm(val asset: String, val label: String) {
+    Local("local/spatial-avatar.vrm", "拉潘"),
+    AvatarSampleA("models/AvatarSample_A.vrm", "AvatarSample_A · VRoid Project"),
+}
 
 /** One hand as reported by the headset: joint positions plus the wrist orientation. */
 internal data class NativeHand(val joints: Map<String, Vector3>, val wristRotation: Quat)
@@ -102,8 +105,9 @@ internal class StudioState {
     var live2dFile by mutableStateOf<File?>(null)
         private set
     var hasLive2d by mutableStateOf(false)
-    var hasVrmSample by mutableStateOf(false)
+    var builtInVrm by mutableStateOf<BuiltInVrm?>(null)
         private set
+    val hasVrmSample get() = builtInVrm != null
     var preferLive2d by mutableStateOf(false)
         private set
     var faceView by mutableStateOf(false)
@@ -158,10 +162,12 @@ internal class StudioState {
         if (channels.isNotEmpty()) return
         val data = JSONArray(context.assets.open("pico-arkit.json").bufferedReader().use { it.readText() })
         channels = List(data.length()) { data.getString(it) }
-        hasLive2d = listOf(preparedSampleAsset, live2dSampleAsset).any { asset ->
+        hasLive2d = live2dSampleAssets.any { asset ->
             runCatching { context.assets.open(asset).use { true } }.getOrDefault(false)
         }
-        hasVrmSample = runCatching { context.assets.open(vrmPreviewAsset).use { true } }.getOrDefault(false)
+        builtInVrm = BuiltInVrm.entries.firstOrNull { sample ->
+            runCatching { context.assets.open(sample.asset).use { true } }.getOrDefault(false)
+        }
         val imports = context.getSharedPreferences("avatar-import", Context.MODE_PRIVATE)
         val oldFile = imports.getString("file", null)
         val historyJson = runCatching { JSONArray(imports.getString("history", "[]")) }.getOrDefault(JSONArray())
@@ -237,7 +243,7 @@ internal class StudioState {
         modelStatus = avatar?.name ?: when {
             live2d && hasLive2d -> "Live2D · 大肥鱼"
             live2d -> "请选择一个 Live2D 模型"
-            hasVrmSample -> "VRM 1.0 · 拉潘"
+            builtInVrm != null -> "VRM 1.0 · ${builtInVrm?.label}"
             else -> "内置 3D 示例"
         }
     }

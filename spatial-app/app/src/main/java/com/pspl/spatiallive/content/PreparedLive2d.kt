@@ -20,6 +20,7 @@ import java.util.zip.ZipInputStream
 
 internal const val live2dSampleAsset = "local/spatial-avatar.zip"
 internal const val preparedSampleAsset = "local/spatial-live2d-prepared.zip"
+internal val live2dSampleAssets = listOf(preparedSampleAsset, "models/dafeyu.zip", live2dSampleAsset)
 private const val maxExpandedBytes = 96L * 1024 * 1024
 private const val atlasLimit = 4096
 private val prepareLock = Mutex()
@@ -59,8 +60,9 @@ internal class PreparedLive2d private constructor(
                 val pending = Files.createTempDirectory(root.toPath(), "preparing-").toFile()
                 try {
                     val input = source?.inputStream()
-                        ?: (runCatching { context.assets.open(preparedSampleAsset) }.getOrNull()
-                            ?: context.assets.open(live2dSampleAsset))
+                        ?: live2dSampleAssets.firstNotNullOfOrNull { path ->
+                            runCatching { context.assets.open(path) }.getOrNull()
+                        } ?: error("包内没有 Live2D 示例。")
                     val prepared = input.use { extract(context, it, pending) }
                     File(pending, manifest.name).writeText(prepared.toString())
                     check(pending.renameTo(target)) { "无法保存已处理的 Live2D 模型。" }

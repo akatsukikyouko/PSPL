@@ -2,6 +2,8 @@
 .env.*
 node_modules/
 public/local/
+/.gradle/
+/local.properties
 
 # Local diagnostics and distribution artifacts
 /AGENTS.md
@@ -54,3 +56,5 @@ public/local/
 /.pico/
 /.pico-setup-resources.*.tmp/
 # <<< pico-cli managed <<<
+.vibelab/
+/assets/

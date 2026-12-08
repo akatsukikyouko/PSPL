@@ -31,16 +31,14 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.IOException
 
-internal data class VrmSpringModel(val gltf: JSONObject, val nodeNames: List<String?>)
+internal data class VrmSecondaryPoseModel(val gltf: JSONObject, val nodeNames: List<String?>)
 
-/** The original node indices and spring extensions, without meshes, textures, or buffers. */
-internal fun readSpringModel(scene: JSONObject, nodes: JSONArray, parents: IntArray): VrmSpringModel? {
+/** Keep the original hierarchy and pose extensions while omitting meshes, textures, and buffers. */
+internal fun readVrmSecondaryPoseModel(scene: JSONObject, nodes: JSONArray, parents: IntArray): VrmSecondaryPoseModel? {
     val extensions = scene.optJSONObject("extensions") ?: return null
     val spring = extensions.optJSONObject("VRMC_springBone")
     val secondary = extensions.optJSONObject("VRM")?.optJSONObject("secondaryAnimation")
-    if ((spring?.optJSONArray("springs")?.length() ?: 0) == 0 &&
-        (secondary?.optJSONArray("boneGroups")?.length() ?: 0) == 0
-    ) return null
+    val constraintExtension = "VRMC_node_constraint"
 
     val used = JSONArray()
     val proxyExtensions = JSONObject()
@@ -53,19 +51,28 @@ internal fun readSpringModel(scene: JSONObject, nodes: JSONArray, parents: IntAr
         proxyExtensions.put("VRM", JSONObject().put("secondaryAnimation", secondary))
     }
     val proxyNodes = JSONArray()
+    var hasConstraints = false
     val names = List(nodes.length()) { index ->
         val node = nodes.optJSONObject(index)
         val copy = JSONObject()
         for (field in listOf("children", "matrix", "translation", "rotation", "scale")) {
             node?.optJSONArray(field)?.let { copy.put(field, it) }
         }
+        node?.optJSONObject("extensions")?.optJSONObject(constraintExtension)?.let { constraint ->
+            copy.put("extensions", JSONObject().put(constraintExtension, constraint))
+            hasConstraints = true
+        }
         proxyNodes.put(copy)
         node?.optString("name")?.takeIf(String::isNotBlank)
     }
+    if (!hasConstraints && (spring?.optJSONArray("springs")?.length() ?: 0) == 0 &&
+        (secondary?.optJSONArray("boneGroups")?.length() ?: 0) == 0
+    ) return null
+    if (hasConstraints) used.put(constraintExtension)
     val roots = scene.optJSONArray("scenes")
         ?.optJSONObject(scene.optInt("scene", 0))?.optJSONArray("nodes")
         ?: JSONArray(parents.indices.filter { parents[it] < 0 })
-    return VrmSpringModel(
+    return VrmSecondaryPoseModel(
         JSONObject()
             .put("asset", JSONObject().put("version", "2.0"))
             .put("scene", 0)
@@ -97,12 +104,12 @@ private val springPage = """
     </script>
     <script type="module">
     try {
-      const { loadSpringRig } = await import('/vrm-springs.mjs');
+      const { loadVrmSecondaryRig } = await import('/vrm-springs.mjs');
       globalThis.psplStartSprings = async (model, legacy) => {
         try {
-          const rig = await loadSpringRig(model, legacy);
+          const rig = await loadVrmSecondaryRig(model, legacy);
           globalThis.psplStepSprings = (pose, elapsed, yaw) => JSON.stringify(rig.update(pose, elapsed, yaw));
-          globalThis.psplSpringStatus = 'ready:' + rig.jointCount;
+          globalThis.psplSpringStatus = 'ready:' + rig.jointCount + ':' + rig.constraintCount;
         } catch (error) { globalThis.psplSpringStatus = 'error:' + error.message; }
       };
       globalThis.psplSpringStatus = 'loaded';
@@ -110,10 +117,10 @@ private val springPage = """
     </script>
 """.trimIndent()
 
-/** Runs Three-VRM's spring manager locally. SpatialView continues to render the skinned model. */
+/** Runs Three-VRM's constraints and springs while SpatialView renders the skinned model. */
 @Composable
-internal fun VrmSpringRuntime(rig: AvatarRig, readYaw: () -> Float) {
-    val model = rig.layout.springModel ?: return
+internal fun VrmSecondaryPoseRuntime(rig: AvatarRig, readYaw: () -> Float) {
+    val model = rig.layout.secondaryPoseModel ?: return
     var view by remember(rig) { mutableStateOf<WebView?>(null) }
     var rendererAvailable by remember(rig) { mutableStateOf(true) }
     if (rendererAvailable) AndroidView(
@@ -168,11 +175,11 @@ internal fun VrmSpringRuntime(rig: AvatarRig, readYaw: () -> Float) {
         },
     )
     LaunchedEffect(view) {
-        view?.let { driveVrmSprings(it, rig, model, readYaw) }
+        view?.let { driveVrmSecondaryPose(it, rig, model, readYaw) }
     }
 }
 
-private suspend fun driveVrmSprings(view: WebView, rig: AvatarRig, model: VrmSpringModel, readYaw: () -> Float) {
+private suspend fun driveVrmSecondaryPose(view: WebView, rig: AvatarRig, model: VrmSecondaryPoseModel, readYaw: () -> Float) {
     var phase = "module load"
     try {
         suspend fun awaitStatus(prefix: String): String = withTimeout(10_000) {
@@ -189,8 +196,10 @@ private suspend fun driveVrmSprings(view: WebView, rig: AvatarRig, model: VrmSpr
         phase = "model load"
         view.evaluateJavascript("globalThis.psplStartSprings(${model.gltf}, ${rig.layout.legacy})", null)
         val ready = awaitStatus("ready:")
-        Log.i("PSPLSpring", "Three-VRM joints=${ready.substringAfter(':')}")
-        if (ready == "ready:0") return
+        val jointCount = ready.substringAfter(':').substringBefore(':')
+        val constraintCount = ready.substringAfterLast(':')
+        Log.i("PSPLSpring", "Three-VRM joints=$jointCount constraints=$constraintCount")
+        if (jointCount == "0") return
 
         phase = "frame update"
         var previous = withFrameNanos { it }
@@ -199,7 +208,7 @@ private suspend fun driveVrmSprings(view: WebView, rig: AvatarRig, model: VrmSpr
             val elapsed = (now - previous) / 1_000_000_000.0
             previous = now
             val pose = JSONArray()
-            for ((index, rotation) in rig.springPose) {
+            for ((index, rotation) in rig.secondaryPoseInput) {
                 pose.put(JSONArray().put(index).put(JSONArray(listOf(rotation.x, rotation.y, rotation.z, rotation.w))))
             }
             val yaw = readYaw().takeIf(Float::isFinite) ?: 0f
@@ -207,7 +216,7 @@ private suspend fun driveVrmSprings(view: WebView, rig: AvatarRig, model: VrmSpr
                 view.evaluateAvatarScript("globalThis.psplStepSprings($pose, $elapsed, $yaw)")
             } ?: continue
             val joints = JSONArray(result)
-            rig.springDeltas = buildMap {
+            rig.secondaryPoseDeltas = buildMap {
                 for (i in 0 until joints.length()) {
                     val joint = joints.getJSONArray(i)
                     val x = joint.optDouble(1).toFloat()
@@ -222,6 +231,6 @@ private suspend fun driveVrmSprings(view: WebView, rig: AvatarRig, model: VrmSpr
         }
     } catch (error: Exception) {
         if (error is CancellationException && !currentCoroutineContext().isActive) throw error
-        Log.w("PSPLSpring", "Three-VRM spring renderer stopped during $phase", error)
+        Log.w("PSPLSpring", "Three-VRM secondary pose stopped during $phase", error)
     }
 }

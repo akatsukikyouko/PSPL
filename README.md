@@ -16,7 +16,7 @@ PSPL 是面向 PICO OS 6 的原生空间直播助手。戴着头显就能驱动�
 
 ## 开始使用
 
-1. 在头显打开 PSPL，通过「载入模型」选择角色。在「连接」里启用系统面捕和系统头追。
+1. 在头显打开 PSPL，即可看到内置 VRM 1.0 示例 AvatarSample_A。也可以通过「载入模型」选择自己的角色。在「连接」里启用系统面捕和系统头追。
 2. 让电脑和头显连在同一局域网。用电脑浏览器打开「连接」面板显示的地址。默认端口为 `8766`，端口占用时以头显显示的实际地址为准。
 3. 移动鼠标可显示网页右上角的操作按钮。使用「上传模型」传文件，使用「B 站弹幕」输入主播身份码。Live2D ZIP 上限为 96 MB，VRM 和 GLB 上限为 512 MB。Live2D ZIP 内应有一个 `.model3.json` 和它引用的资源。
 4. 在 OBS 中添加「浏览器」源，粘贴网页上的「复制 OBS 透明源链接」所得地址。透明模式和普通网页共用一个端口。 [OBS 浏览器源文档](https://obsproject.com/kb/browser-source)
@@ -44,8 +44,10 @@ pico-cli app launch com.pspl.spatiallive --activity .platform.LaunchActivity --d
 
 ### 本地资源
 
-- 在头显和 PSPL 直播网页中渲染 Live2D，需要从官方 SDK 获取 `live2dcubismcore.min.js`，放到 `public/local/` 后构建。 [Live2D Cubism SDK for Web](https://www.live2d.com/en/sdk/download/web/)
-- 要把大肥鱼和 Lapan 打包成「模型库 → 内置示例」，将 Live2D 模型放在 `public/local/spatial-live2d-prepared.zip`，将 VRM 模型放在 `public/local/spatial-avatar.vrm`。也可以启动后导入自己的模型。
+- 头显和 PSPL 直播网页优先使用本地 Cubism Core。需要离线使用 Live2D 时，从官方 SDK 获取 `live2dcubismcore.min.js`，放到 `public/local/` 后构建。未内置 Core 的版本在打开 Live2D 模型时从 Live2D 官方站点加载 Web Core，需要设备能够访问该站点。 [Live2D Cubism SDK for Web](https://www.live2d.com/en/sdk/download/web/)
+- Vibe Lab 从仓库根目录执行 `gradlew assembleRelease`。Android 渲染依赖已预先放入应用资源，Gradle 构建无需运行 npm。升级相应 npm 依赖后，先执行 `npm ci`，再用 `node scripts/prepare-spatial-vendor.mjs` 更新这些资源。
+- 默认内置 VRoid Project 的 AvatarSample_A © pixiv Inc.。私下测试时，可以用 `public/local/spatial-avatar.vrm` 覆盖默认 VRM，在 `public/local/spatial-live2d-prepared.zip` 放入有权使用的 Live2D 模型。 [AvatarSample_A 模型页](https://hub.vroid.com/characters/2843975675147313744) · [VRoid 示例使用条款](https://vroid.pixiv.help/hc/en-us/articles/4402394424089-VRoidPreset-A-Z)
+- 发布构建会获取经过 SHA-256 校验的大肥鱼模型，并把它打包到 APK。用户可以在「载入模型 → 内置示例」里切换到大肥鱼。
 - `npm start` 可在 `http://127.0.0.1:4173` 打开独立的桌面开发预览。日常头显面捕、B 站弹幕和 PSPL 直播网页由头显运行。
 
 ### B 站项目配置
@@ -58,11 +60,11 @@ BILIBILI_ACCESS_KEY_ID=
 BILIBILI_ACCESS_KEY_SECRET=
 ```
 
-带项目配置的构建含可从安装包提取的项目密钥，仅用于私下测试。没有配置项目的构建可运行角色和网页功能，真实 B 站弹幕暂不可用。
+带本地项目配置的构建仅用于私下测试。参赛构建会通过 PSPL 公网服务向 B 站认证，由头显直接接收直播间弹幕。 [PSPL 公网入口](https://himesakazone.cc/PSPL)
 
 ## GitHub 发布
 
-GitHub 只发布源码。APK 保留在本机。Git 会忽略 `.env`、本地模型、Cubism Core、调试截图和签名文件。Lapan 的模型元数据声明禁止再分发，开发者可另行导入自己有权使用的模型。 [VRM 授权说明](https://vrm.dev/en/vrm/meta/license/)
+GitHub 发布源码及有再分发授权的内置资源。APK 保留在本机。Git 会忽略 `.env`、本地模型、Cubism Core、调试截图和签名文件。 [VRM 授权说明](https://vrm.dev/en/vrm/meta/license/)
 
 ## 测试
 

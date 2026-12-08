@@ -10,22 +10,10 @@ import java.nio.ByteOrder
 
 internal data class VrmHandMeshes(val layout: VrmLayout, val left: File, val right: File)
 
-internal suspend fun prepareVrmHandMeshes(context: Context, model: File?): VrmHandMeshes {
+internal suspend fun prepareVrmHandMeshes(context: Context, model: File?, builtIn: BuiltInVrm?): VrmHandMeshes {
     val cache = File(context.cacheDir, "vrm-hands")
     check(cache.isDirectory || cache.mkdirs()) { "无法创建 VRM 手部缓存。" }
-    val source = model ?: File(cache, "bundled-v1.vrm").also { sample ->
-        if (!sample.isFile) {
-            val temporary = File.createTempFile("sample-", ".vrm", cache)
-            try {
-                context.assets.open(vrmPreviewAsset).use { input ->
-                    temporary.outputStream().use { input.copyTo(it) }
-                }
-                check(temporary.renameTo(sample)) { "无法读取内置 VRM。" }
-            } finally {
-                temporary.delete()
-            }
-        }
-    }
+    val source = model ?: stageVrmSample(context, cache, checkNotNull(builtIn))
     val layout = source.inputStream().buffered().use { it.readVrmLayout() }
         ?: error("第一人称手需要带人体骨骼的 VRM 模型。")
     val prefix = "${source.name}-${source.length()}-${source.lastModified()}-continuous-v1"
@@ -37,6 +25,21 @@ internal suspend fun prepareVrmHandMeshes(context: Context, model: File?): VrmHa
     }
     return VrmHandMeshes(layout, limb("left"), limb("right"))
 }
+
+private fun stageVrmSample(context: Context, cache: File, builtIn: BuiltInVrm): File =
+    File(cache, "bundled-v2-${builtIn.name}.vrm").also { sample ->
+        if (!sample.isFile) {
+            val temporary = File.createTempFile("sample-", ".vrm", cache)
+            try {
+                context.assets.open(builtIn.asset).use { input ->
+                    temporary.outputStream().use { input.copyTo(it) }
+                }
+                check(temporary.renameTo(sample)) { "无法读取内置 VRM。" }
+            } finally {
+                temporary.delete()
+            }
+        }
+    }
 
 private fun writeLimbMesh(source: File, layout: VrmLayout, side: String, target: File) {
     val glb = readEmbeddedGlb(source) ?: error("无法读取 VRM 网格。")

@@ -1,0 +1,13 @@
+AvatarSample_A (VRM 1.0)
+Copyright © pixiv Inc. / VRoid Project.
+
+Distributed unmodified for free under the VRoid sample-model terms and the
+license settings embedded in AvatarSample_A.vrm.
+https://vroid.pixiv.help/hc/en-us/articles/4402394424089-VRoidPreset-A-Z
+https://vrm.dev/en/licenses/1.0/index
+
+Original model listing: https://hub.vroid.com/characters/2843975675147313744
+VRM 1.0 file source:
+https://github.com/arkavo-org/VRMMetalKit/blob/60f7c6bb784e461b1a4a83cf3f6c7bb63c52a555/AvatarSample_A_1.0.vrm.glb
+
+SHA-256: 3a1956bf4e5aebae1013334af5bc16875154e3b8cd3bed1ff77e963d74f4b1ef

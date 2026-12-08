@@ -1,5 +1,6 @@
 const maxModelBytes = 96 * 1024 * 1024;
-const officialCore = 'https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js';
+const localCore = '/local/live2dcubismcore.min.js';
+const officialCore = 'https://cubism.live2d.com/sdk-web/core/05/live2dcubismcore.min.js';
 let cubismRuntime;
 
 function surface() {
@@ -255,9 +256,12 @@ async function live2d() {
   cubismRuntime ??= (async () => {
     if (!window.PIXI) await script('/vendor/pixi.js');
     if (!window.Live2DCubismCore) {
-      const local = await fetch('/local/live2dcubismcore.min.js', { method: 'HEAD' });
-      try { await script(local.ok ? '/local/live2dcubismcore.min.js' : officialCore); }
-      catch { throw new Error('Cubism Core 无法加载。请按项目 README 配置官方运行时。'); }
+      const local = await fetch(localCore, { method: 'HEAD' }).catch(() => undefined);
+      if (local?.ok) await script(localCore).catch(() => undefined);
+      if (!window.Live2DCubismCore) await script(officialCore).catch(() => undefined);
+      if (!window.Live2DCubismCore) {
+        throw new Error('Live2D 运行库加载失败，请检查设备能否访问 Live2D 官网后重试。');
+      }
     }
     if (!window.PIXI.live2d?.Live2DModel) await script('/vendor/cubism.js');
     window.PIXI.live2d.Live2DModel.registerTicker(window.PIXI.Ticker);

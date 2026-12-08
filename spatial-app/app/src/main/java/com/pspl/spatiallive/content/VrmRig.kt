@@ -22,7 +22,8 @@ import kotlin.math.sign
 
 internal data class VrmLayout(
     val bones: Map<String, String>, val legacy: Boolean, val boneNodes: Map<String, Int>, val parents: IntArray,
-    val springModel: VrmSpringModel? = null,
+    val secondaryPoseModel: VrmSecondaryPoseModel? = null,
+    val morphBindings: List<VrmMorphBinding> = emptyList(),
 )
 
 internal fun BufferedInputStream.readVrmLayout(): VrmLayout? {
@@ -53,7 +54,8 @@ internal fun BufferedInputStream.readVrmLayout(): VrmLayout? {
             legacy = normalized == null,
             boneNodes = boneNodes,
             parents = parents,
-            springModel = readSpringModel(scene, nodes, parents),
+            secondaryPoseModel = readVrmSecondaryPoseModel(scene, nodes, parents),
+            morphBindings = readVrmMorphBindings(scene, nodes, extensions),
         )
     } finally { reset() }
 }
@@ -80,19 +82,19 @@ internal class AvatarRig(root: Entity, val layout: VrmLayout) {
         }.toMap()
         Skin(joints, root, layout, pose, names)
     }
-    private val springInputs = if (layout.springModel == null) emptyMap() else buildMap {
+    private val secondaryPoseInputs = if (layout.secondaryPoseModel == null) emptyMap() else buildMap {
         for (skin in skins) for ((bone, joint) in skin.joints) {
             layout.boneNodes[bone]?.let { index -> if (index !in this) put(index, joint) }
         }
     }
-    private var springBindingLogged = false
+    private var secondaryBindingLogged = false
 
     private var nativeLogTicks = 0
     private var lastCalibration = -1
     private val neutralWrist = mutableMapOf<String, Vector3>()
-    @Volatile var springPose = emptyMap<Int, Quat>()
+    @Volatile var secondaryPoseInput = emptyMap<Int, Quat>()
         private set
-    @Volatile var springDeltas = emptyMap<Int, Quat>()
+    @Volatile var secondaryPoseDeltas = emptyMap<Int, Quat>()
 
     init { update(null, null) }
 
@@ -162,17 +164,17 @@ internal class AvatarRig(root: Entity, val layout: VrmLayout) {
                 skin.right.applyFingers(hands?.right?.handJoints?.associate { it.index.name to it.position }.orEmpty())
             }
         }
-        if (springInputs.isNotEmpty()) {
+        if (layout.secondaryPoseModel != null) {
             // Capture the humanoid pose before the solver's output changes any skeleton joints.
-            springPose = springInputs.mapValues { (_, joint) ->
+            secondaryPoseInput = secondaryPoseInputs.mapValues { (_, joint) ->
                 joint.rest.quaternion.conjugate() * joint.localRotation
             }
-            val deltas = springDeltas
-            for (skin in skins) skin.applySprings(deltas)
-            if (deltas.isNotEmpty() && !springBindingLogged) {
-                springBindingLogged = true
-                val applied = deltas.keys.count { index -> skins.any { it.hasSpringBinding(index) } }
-                android.util.Log.i("PSPLSpring", "Applied $applied/${deltas.size} spring joints to Spatial skeletons")
+            val deltas = secondaryPoseDeltas
+            for (skin in skins) skin.applySecondaryPose(deltas)
+            if (deltas.isNotEmpty() && !secondaryBindingLogged) {
+                secondaryBindingLogged = true
+                val applied = deltas.keys.count { index -> skins.any { it.hasSecondaryBinding(index) } }
+                android.util.Log.i("PSPLSpring", "Applied $applied/${deltas.size} secondary joints to Spatial skeletons")
             }
         }
         bodyBones = rotations.keys
@@ -198,23 +200,23 @@ internal class AvatarRig(root: Entity, val layout: VrmLayout) {
     ) {
         val head = joints["head"]
         val chest = joints["chest"] ?: joints["upperChest"] ?: joints["spine"]
-        private val springJoints = mutableMapOf<Int, Joint?>()
+        private val secondaryJoints = mutableMapOf<Int, Joint?>()
 
-        fun hasSpringBinding(index: Int): Boolean = springJoints[index] != null
+        fun hasSecondaryBinding(index: Int): Boolean = secondaryJoints[index] != null
 
-        fun applySprings(deltas: Map<Int, Quat>) {
-            val model = layout.springModel ?: return
+        fun applySecondaryPose(deltas: Map<Int, Quat>) {
+            val model = layout.secondaryPoseModel ?: return
             for ((index, delta) in deltas) {
-                if (index !in springJoints) {
+                if (index !in secondaryJoints) {
                     val name = model.nodeNames.getOrNull(index)
                     val runtimeName = name?.let { it.takeIf(jointNames::contains)
                         ?: jointNames.singleOrNull { candidate -> candidate.endsWith("/$it") } }
-                    springJoints[index] = runtimeName?.let { key ->
+                    secondaryJoints[index] = runtimeName?.let { key ->
                         joints.values.firstOrNull { it.name == key }
                             ?: pose.getJointTransform(key)?.let { Joint(pose, key, it) }
                     }
                 }
-                springJoints[index]?.let { joint ->
+                secondaryJoints[index]?.let { joint ->
                     pose.setJointRotation(joint.name, (joint.rest.quaternion * delta).normalize())
                 }
             }

@@ -343,6 +343,7 @@ internal fun AvatarLibraryWindow(state: StudioState) {
     }
     StudioPanel("模型库") {
         Text("添加模型", style = PicoTheme.typography.titleMedium)
+        Text("可以选择vrm1.0或是Live2d模型", style = PicoTheme.typography.bodyMediumMultiline)
         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
             Text("从 PICO 文件载入")
         }
@@ -368,8 +369,10 @@ internal fun AvatarLibraryWindow(state: StudioState) {
         }
         if (state.hasLive2d || state.hasVrmSample) {
             Text("内置示例", style = PicoTheme.typography.titleMedium)
-            if (state.hasVrmSample) ModelLibraryItem("拉潘", "VRM", false,
-                selected = !state.preferLive2d && state.selectedModel == null) { choose(false) }
+            state.builtInVrm?.let { sample ->
+                ModelLibraryItem(sample.label, "VRM 1.0", false,
+                    selected = !state.preferLive2d && state.selectedModel == null) { choose(false) }
+            }
             if (state.hasLive2d) ModelLibraryItem("大肥鱼", "Live2D", true,
                 selected = state.preferLive2d && state.live2dFile == null) { choose(true) }
         }
@@ -677,13 +680,15 @@ internal fun AvatarWindow(
 ) {
     val context = LocalContext.current
     val model = state.selectedModel
-    val isSample = model == null && state.hasVrmSample
+    val sample = state.builtInVrm.takeIf { model == null }
+    val isSample = sample != null
     val frame = state.frame
     val yaw by animateFloatAsState(state.modelYaw, if (state.draggingModel) snap() else tween(180), label = "角色转向")
     val framing by animateFloatAsState(if (bust) 1f else 0f, tween(360), label = "全身与胸像")
     key(model) {
         var error by remember { mutableStateOf<String?>(null) }
-        val bindings = remember { mutableListOf<Pair<BlendShapeControllerComponent, List<String>>>() }
+        val bindings = remember { mutableListOf<Pair<BlendShapeControllerComponent, List<VrmMorphDriver>>>() }
+        val loggedBlink = remember { java.util.concurrent.atomic.AtomicBoolean() }
         var rig by remember { mutableStateOf<AvatarRig?>(null) }
         var poseFrames by remember { mutableStateOf<Cancellable?>(null) }
         LaunchedEffect(rig, poseFrames) {
@@ -702,7 +707,7 @@ internal fun AvatarWindow(
         var placement by remember { mutableStateOf<AvatarPlacement?>(null) }
         BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
             val viewportPx = with(LocalDensity.current) { Vector3(maxWidth.toPx(), maxHeight.toPx(), 0f) }
-            rig?.let { VrmSpringRuntime(it) { yaw } }
+            rig?.let { VrmSecondaryPoseRuntime(it) { yaw } }
             if (error == null) {
                 SpatialView(
                     modifier = Modifier.fillMaxSize(),
@@ -718,7 +723,7 @@ internal fun AvatarWindow(
                                     }
                                     entity to layout
                                 } else {
-                                    context.assets.open(if (isSample) vrmPreviewAsset else "pspl-host.glb").buffered().use { input ->
+                                    context.assets.open(sample?.asset ?: "pspl-host.glb").buffered().use { input ->
                                         val layout = runCatching { input.readVrmLayout() }.getOrNull()
                                         Entity.load(input, ModelFormat.GLTF) to layout
                                     }
@@ -741,9 +746,13 @@ internal fun AvatarWindow(
                                     }
                                 }
                             } else content.addEntity(entity)
-                            bindShapes(entity, bindings)
+                            bindShapes(entity, layout?.morphBindings.orEmpty(), bindings)
+                            val boundEyelids = bindings.sumOf { (_, drivers) ->
+                                drivers.count { it.isDeclaredEyelid }
+                            }
+                            android.util.Log.i("PSPLVrmExpressions", "eyelidTargets=$boundEyelids")
                             state.modelStatus = when {
-                                isSample -> "VRM 1.0 · 拉潘"
+                                sample != null -> "VRM 1.0 · ${sample.label}"
                                 model == null -> "内置 3D 示例"
                                 else -> "已载入 ${bindings.size} 个可驱动网格"
                             }
@@ -758,8 +767,15 @@ internal fun AvatarWindow(
                             content.convertSize(viewportPx, ViewCoordinateSpace.Local, content.localSpatialCoordinateSpace),
                             framing, yaw, opacity,
                         )
-                        for ((controller, names) in bindings) {
-                            controller.setBlendShapeWeights(names.map { name -> weight(frame, name) })
+                        for ((controller, drivers) in bindings) {
+                            val weights = drivers.map { it.weight(frame) }
+                            val applied = controller.setBlendShapeWeights(weights)
+                            if (applied && !loggedBlink.get() &&
+                                drivers.indices.any { drivers[it].isDeclaredEyelid && weights[it] > 0.25f } &&
+                                loggedBlink.compareAndSet(false, true)
+                            ) {
+                                android.util.Log.i("PSPLVrmExpressions", "trackedEyelidApplied=${state.nativeFaceEnabled}")
+                            }
                         }
                     },
                 )
@@ -820,26 +836,19 @@ private class AvatarPlacement(
 
 private fun mix(start: Float, end: Float, fraction: Float): Float = start + (end - start) * fraction
 
-private fun bindShapes(entity: Entity, bindings: MutableList<Pair<BlendShapeControllerComponent, List<String>>>) {
+private fun bindShapes(
+    entity: Entity,
+    expressions: List<VrmMorphBinding>,
+    bindings: MutableList<Pair<BlendShapeControllerComponent, List<VrmMorphDriver>>>,
+) {
     val names = entity.components[ModelComponent::class.java]?.mesh?.getBlendShapeNames().orEmpty()
     if (names.isNotEmpty()) {
         entity.components.set(BlendShapeControllerComponent())
-        entity.components[BlendShapeControllerComponent::class.java]?.let { bindings.add(it to names.toList()) }
+        entity.components[BlendShapeControllerComponent::class.java]?.let {
+            bindings.add(it to vrmMorphWeights(entity.getName(), names.toList(), expressions))
+        }
     }
-    entity.getChildren().forEach { bindShapes(it, bindings) }
-}
-
-private fun weight(frame: Map<String, Float>, modelName: String): Float {
-    val name = modelName.removePrefix("VRM.").replace(Regex("_l$", RegexOption.IGNORE_CASE), "Left")
-        .replace(Regex("_r$", RegexOption.IGNORE_CASE), "Right")
-    return when (name.lowercase()) {
-        "blink" -> maxOf(frame["eyeBlinkLeft"] ?: 0f, frame["eyeBlinkRight"] ?: 0f)
-        "blinkleft" -> frame["eyeBlinkLeft"] ?: 0f
-        "blinkright" -> frame["eyeBlinkRight"] ?: 0f
-        "a", "aa" -> frame["jawOpen"] ?: 0f
-        "joy", "happy" -> ((frame["mouthSmileLeft"] ?: 0f) + (frame["mouthSmileRight"] ?: 0f)) / 2f
-        else -> frame.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value ?: 0f
-    }
+    entity.getChildren().forEach { bindShapes(it, expressions, bindings) }
 }
 
 @Composable

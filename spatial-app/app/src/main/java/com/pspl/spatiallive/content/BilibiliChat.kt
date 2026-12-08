@@ -31,6 +31,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 private const val biliApi = "https://live-open.biliapi.com/v2/app"
+private const val psplBiliApi = "https://himesakazone.cc/PSPL/bilibili"
 private const val heartbeatPeriod = 20_000L
 private const val socketTimeout = 45_000L
 
@@ -60,6 +61,7 @@ internal class BilibiliChat(context: Context) {
         val packets = Channel<ByteString>(64)
         var gameId = ""
         var room = ""
+        var remoteToken = ""
         var stopping = false
         var lastHeartbeat = 0L
     }
@@ -98,7 +100,6 @@ internal class BilibiliChat(context: Context) {
     suspend fun status(): JSONObject = withContext(Dispatchers.Main.immediate) { snapshot() }
 
     suspend fun start(code: String, browserKey: String? = null): JSONObject = withContext(Dispatchers.Main.immediate) {
-        val credentials = project ?: throw BilibiliFailure("当前 PSPL 版本缺少 B 站项目配置。")
         val cleanCode = code.trim()
         if (cleanCode.isEmpty() || cleanCode.length > 128) throw BilibiliFailure("请输入有效的主播身份码。")
         if (session != null) throw BilibiliFailure("已有弹幕会话，请先断开连接。")
@@ -107,7 +108,7 @@ internal class BilibiliChat(context: Context) {
         status = "connecting"
         info = ""
         messages.clear()
-        scope.launch { connect(current, credentials, cleanCode, browserKey) }
+        scope.launch { connect(current, cleanCode, browserKey) }
         current.started.await()
         snapshot()
     }
@@ -131,13 +132,14 @@ internal class BilibiliChat(context: Context) {
         .put("status", status)
         .put("info", info)
         .put("room", session?.room.orEmpty())
-        .put("configured", project != null)
+        .put("configured", true)
         .put("messages", JSONArray(messages.toList()))
 
-    private suspend fun connect(current: Session, project: BilibiliProject, code: String, browserKey: String?) {
+    private suspend fun connect(current: Session, code: String, browserKey: String?) {
         var failure = ""
         try {
-            val data = request(project, "start", JSONObject().put("code", code))
+            val data = request(current, "start", JSONObject().put("code", code))
+            current.remoteToken = data.optString("pspl_session")
             current.gameId = data.optJSONObject("game_info")?.optString("game_id").orEmpty()
             current.room = data.optJSONObject("anchor_info")?.optString("room_id").orEmpty()
             if (current.stopping) return
@@ -146,10 +148,10 @@ internal class BilibiliChat(context: Context) {
             val endpoint = (0 until links.length()).asSequence().map { links.optString(it) }
                 .firstOrNull { it.startsWith("wss://") }
             val auth = endpointInfo?.optString("auth_body").orEmpty()
-            if (current.gameId.isEmpty() || endpoint == null || auth.isEmpty()) {
+            if (current.gameId.isEmpty() || endpoint == null || auth.isEmpty() || (project == null && current.remoteToken.isEmpty())) {
                 throw BilibiliFailure("哔哩哔哩未返回完整的弹幕连接信息。")
             }
-            receive(current, project, endpoint, auth) {
+            receive(current, endpoint, auth) {
                 rememberIdentity(code, browserKey)
                 current.started.complete(Unit)
             }
@@ -166,9 +168,9 @@ internal class BilibiliChat(context: Context) {
             current.started.completeExceptionally(BilibiliFailure(failure.ifEmpty { "弹幕连接已取消。" }))
             status = "stopping"
             withContext(NonCancellable) {
-                if (current.gameId.isNotEmpty()) {
+                if (current.gameId.isNotEmpty() || current.remoteToken.isNotEmpty()) {
                     try {
-                        request(project, "end", JSONObject().put("game_id", current.gameId))
+                        request(current, "end", JSONObject().put("game_id", current.gameId))
                     } catch (error: Exception) {
                         if (failure.isEmpty()) failure = "未能通知哔哩哔哩结束场次，请稍后再连接。"
                     }
@@ -184,7 +186,6 @@ internal class BilibiliChat(context: Context) {
 
     private suspend fun receive(
         current: Session,
-        project: BilibiliProject,
         endpoint: String,
         auth: String,
         onAuthenticated: () -> Unit,
@@ -226,7 +227,7 @@ internal class BilibiliChat(context: Context) {
                     }
                     try {
                         sendHeartbeat(socket)
-                        request(project, "heartbeat", JSONObject().put("game_id", current.gameId), includeAppId = false)
+                        request(current, "heartbeat", JSONObject().put("game_id", current.gameId), includeAppId = false)
                     } catch (error: BilibiliFailure) {
                         current.packets.close(error)
                         break
@@ -289,20 +290,27 @@ internal class BilibiliChat(context: Context) {
     }
 
     private suspend fun request(
-        project: BilibiliProject,
+        current: Session,
         action: String,
         fields: JSONObject,
         includeAppId: Boolean = true,
     ): JSONObject = withContext(Dispatchers.IO) {
-        if (includeAppId) fields.put("app_id", project.id)
-        val body = fields.toString()
-        val builder = Request.Builder().url("$biliApi/$action").post(biliJsonBody(body))
-            .header("Accept", "application/json")
-        for ((name, value) in biliRequestHeaders(body, project.key, project.secret)) builder.header(name, value)
+        val builder = Request.Builder().header("Accept", "application/json")
+        if (project != null) {
+            if (includeAppId) fields.put("app_id", project.id)
+            val body = fields.toString()
+            builder.url("$biliApi/$action").post(biliJsonBody(body))
+            for ((name, value) in biliRequestHeaders(body, project.key, project.secret)) builder.header(name, value)
+        } else {
+            val body = if (action == "start") fields.toString() else "{}"
+            builder.url("$psplBiliApi/$action").post(biliJsonBody(body))
+            if (action != "start") builder.header("Authorization", "Bearer ${current.remoteToken}")
+        }
         val response = try {
             client.newCall(builder.build()).execute()
         } catch (_: IOException) {
-            throw BilibiliFailure("头显无法连接哔哩哔哩开放平台，请检查头显网络。")
+            throw BilibiliFailure(if (project == null) "头显无法连接 PSPL 弹幕服务，请检查网络。"
+                else "头显无法连接哔哩哔哩开放平台，请检查头显网络。")
         }
         response.use {
             val result = runCatching { JSONObject(it.body?.string().orEmpty()) }.getOrNull()
@@ -310,6 +318,8 @@ internal class BilibiliChat(context: Context) {
             if (!it.isSuccessful || code != 0) {
                 if (code == 4002) throw BilibiliFailure("B 站签名未通过（4002），请核对项目密钥。")
                 if (code == 4011) throw BilibiliFailure("哔哩哔哩拒绝了请求的内容类型（4011）。")
+                if (project == null) throw BilibiliFailure(result?.optString("message").orEmpty()
+                    .ifBlank { "PSPL 弹幕服务暂未就绪（${it.code}）。" })
                 throw BilibiliFailure("哔哩哔哩开放平台返回错误（${if (code == -1) it.code else code}）。")
             }
             result?.optJSONObject("data") ?: JSONObject()

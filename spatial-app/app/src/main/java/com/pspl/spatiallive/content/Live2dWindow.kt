@@ -56,6 +56,7 @@ import java.nio.ByteOrder
 import kotlin.coroutines.resume
 
 private const val avatarHost = "pspl-avatar.local"
+private const val officialCubismCoreUrl = "https://cubism.live2d.com/sdk-web/core/05/live2dcubismcore.min.js"
 private const val modelAssets = "live2d-assets/"
 private const val zoomCaptureIntervalMs = 33L
 private const val headsetCaptureIntervalMs = 33L
@@ -264,9 +265,10 @@ private class LocalAvatarClient(
         return true
     }
 
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val uri = request.url
         android.util.Log.i("PSPLLive2D", "req ${uri.path}")
+        if (!request.isForMainFrame && request.method == "GET" && uri.toString() == officialCubismCoreUrl) return null
         if (uri.scheme != "https" || uri.host != avatarHost) return missing()
         val path = uri.path?.removePrefix("/") ?: return missing()
         if (path == "live2d-model.json") {

@@ -102,7 +102,7 @@ internal class GreenWebOutput {
                     coroutineScope {
                         launch {
                             snapshotFlow {
-                                GreenSource(state.preferLive2d, state.live2dFile, state.selectedModel)
+                                GreenSource(state.preferLive2d, state.live2dFile, state.selectedModel, state.builtInVrm)
                             }.collectLatest { source ->
                                 server.updateModel(null, "正在准备角色…")
                                 try {
@@ -135,12 +135,13 @@ internal class GreenWebOutput {
 
 }
 
-private data class GreenSource(val live2d: Boolean, val live2dFile: File?, val modelFile: File?)
+private data class GreenSource(val live2d: Boolean, val live2dFile: File?, val modelFile: File?, val sample: BuiltInVrm?)
 
 private data class GreenModel(
     val id: String,
     val live2d: PreparedLive2d? = null,
     val vrm: File? = null,
+    val sample: BuiltInVrm? = null,
 ) {
     val kind get() = if (live2d != null) "live2d" else "vrm"
 }
@@ -152,10 +153,11 @@ private suspend fun prepareGreenModel(context: Context, source: GreenSource): Gr
         val file = source.modelFile
         if (file != null) {
             require(file.inputStream().buffered().use { it.readVrmLayout() } != null) { "请在 PSPL 中选择一个 VRM 或 Live2D 角色。" }
+            GreenModel(id, vrm = file)
         } else {
-            context.assets.open(vrmPreviewAsset).use { }
+            val sample = requireNotNull(source.sample) { "请在 PSPL 中选择一个 VRM 或 Live2D 角色。" }
+            GreenModel(id, sample = sample)
         }
-        GreenModel(id, vrm = file)
     }
 }
 
@@ -276,7 +278,7 @@ private class GreenWebServer(private val context: Context, private val state: St
         if (current != null) {
             val prefix = "/${current.id}/"
             if (current.live2d == null && route == prefix + "avatar.vrm") {
-                val input = current.vrm?.inputStream() ?: context.assets.open(vrmPreviewAsset)
+                val input = current.vrm?.inputStream() ?: context.assets.open(checkNotNull(current.sample).asset)
                 return socket.writeResponse("200 OK", "model/gltf-binary", input, head)
             }
             val prepared = current.live2d

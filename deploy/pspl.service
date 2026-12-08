@@ -1,0 +1,15 @@
+[Unit]
+Description=PSPL model and danmaku service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/pspl
+EnvironmentFile=/etc/pspl.env
+ExecStart=/usr/bin/env node /opt/pspl/deploy/pspl-server.mjs
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
