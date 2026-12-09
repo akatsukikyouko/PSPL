@@ -1,6 +1,7 @@
 package com.pspl.spatiallive.content
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.AssetFileDescriptor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -450,6 +451,10 @@ internal fun ConnectionsWindow(state: StudioState) {
     val navigator = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
     val bridge = remember(context) { DesktopBridge(context) }
+    val requestFacePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) state.setNativeFaceCapture(true, context)
+        else state.onNativeFacePermissionDenied()
+    }
     fun output(protocol: String, active: Boolean) {
         scope.launch {
             val body = JSONObject().put("port", if (protocol == "vts") 8001 else 39539).put("version", state.vmcVersion)
@@ -480,8 +485,18 @@ internal fun ConnectionsWindow(state: StudioState) {
         }
         Text("头显追踪", style = PicoTheme.typography.titleMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { state.setNativeFaceCapture(!state.nativeFaceEnabled) }, size = ButtonDefaults.Small) {
-                Text(if (state.nativeFaceEnabled) "关闭系统面捕" else "系统面捕")
+            Button(
+                size = ButtonDefaults.Small,
+                onClick = {
+                    when {
+                        state.nativeFaceEnabled -> state.setNativeFaceCapture(false)
+                        context.checkSelfPermission(nativeFacePermission) == PackageManager.PERMISSION_GRANTED ->
+                            state.setNativeFaceCapture(true, context)
+                        else -> requestFacePermission.launch(nativeFacePermission)
+                    }
+                },
+            ) {
+                Text(if (state.nativeFaceEnabled) "关闭系统面捕" else "开启系统面捕")
             }
             Button(onClick = { state.setNativeHeadTracking(!state.nativeHeadEnabled) }, size = ButtonDefaults.Small) {
                 Text(if (state.nativeHeadEnabled) "关闭系统头追" else "系统头追")

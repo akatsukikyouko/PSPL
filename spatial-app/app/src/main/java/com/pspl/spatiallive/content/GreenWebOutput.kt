@@ -476,6 +476,11 @@ internal val staticGreenAssets = listOf(
     "local/live2dcubismcore.min.js",
 ).associate { "/$it" to (it to "application/javascript; charset=utf-8") }
 
+internal const val greenWebContentSecurityPolicy =
+    "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' $officialCubismCoreUrl; " +
+        "style-src 'unsafe-inline'; connect-src 'self' blob: data:; img-src 'self' blob: data:; " +
+        "media-src 'self' blob: data:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'"
+
 private fun Socket.writeResponse(
     status: String,
     type: String = "text/plain",
@@ -488,9 +493,7 @@ private fun Socket.writeResponse(
         val header = "HTTP/1.1 $status\r\nContent-Type: $type\r\nConnection: close\r\nCache-Control: no-store\r\n" +
             "Referrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n" +
             (cookie?.let { "Set-Cookie: $it\r\n" } ?: "") +
-            "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
-            "style-src 'unsafe-inline'; connect-src 'self' blob: data:; img-src 'self' blob: data:; " +
-            "media-src 'self' blob: data:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'\r\n\r\n"
+            "Content-Security-Policy: $greenWebContentSecurityPolicy\r\n\r\n"
         output.write(header.toByteArray(Charsets.US_ASCII))
         if (!head) it?.copyTo(output)
         output.flush()

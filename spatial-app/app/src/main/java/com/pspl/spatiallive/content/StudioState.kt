@@ -2,6 +2,7 @@ package com.pspl.spatiallive.content
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -191,7 +192,7 @@ internal class StudioState {
         show()
         // Test hook: `run-as <pkg> touch files/native-face-auto` enables the on-device face
         // capture at launch without tapping the window, so automation can verify the pipeline.
-        if (File(context.filesDir, "native-face-auto").isFile) setNativeFaceCapture(true)
+        if (File(context.filesDir, "native-face-auto").isFile) setNativeFaceCapture(true, context)
         modelUpload.start(context) { uploaded -> addAvatar(context, uploaded) }
         greenWeb.start(context, this)
         if (File(context.filesDir, "tracking-probe").isFile) {
@@ -319,11 +320,19 @@ internal class StudioState {
         faceCaptureJob = if (enabled) motionScope.launch { receiveFaceCapture(bridge) } else null
     }
 
+    fun onNativeFacePermissionDenied() {
+        nativeFaceStatus = "系统面捕未获授权。请在系统设置中允许 PSPL 使用面部追踪，再开启系统面捕。"
+    }
+
     /**
      * Reads the headset's own face tracking through PICO's public native client library.
      * Works in shared space without PC streaming; see [FaceCaptureNative].
      */
-    fun setNativeFaceCapture(enabled: Boolean) {
+    fun setNativeFaceCapture(enabled: Boolean, context: Context? = null) {
+        if (enabled && context?.checkSelfPermission(nativeFacePermission) != PackageManager.PERMISSION_GRANTED) {
+            onNativeFacePermissionDenied()
+            return
+        }
         nativeFaceJob?.cancel()
         nativeFaceJob = null
         nativeLive2dBlink = null

@@ -1,5 +1,7 @@
 package com.pspl.spatiallive.content
 
+internal const val nativeFacePermission = "com.picovr.permission.FACE_TRACKING"
+
 /**
  * Direct access to the headset's own face tracking through PICO's public native client library.
  *

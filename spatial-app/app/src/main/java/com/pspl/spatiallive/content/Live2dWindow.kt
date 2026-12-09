@@ -56,7 +56,7 @@ import java.nio.ByteOrder
 import kotlin.coroutines.resume
 
 private const val avatarHost = "pspl-avatar.local"
-private const val officialCubismCoreUrl = "https://cubism.live2d.com/sdk-web/core/05/live2dcubismcore.min.js"
+internal const val officialCubismCoreUrl = "https://cubism.live2d.com/sdk-web/core/05/live2dcubismcore.min.js"
 private const val modelAssets = "live2d-assets/"
 private const val zoomCaptureIntervalMs = 33L
 private const val headsetCaptureIntervalMs = 33L

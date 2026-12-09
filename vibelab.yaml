@@ -46,11 +46,11 @@ app:
 
 version:
   # Required, max 50 characters (e.g. "1.0.0")
-  name: "1.0"
+  name: "1.0.1"
   # Required, max 1000 characters
   notes: |
-    内置 VRM 1.0 示例 AvatarSample_A 和 Live2D 示例大肥鱼。新增模型导入格式提示，支持载入自己的 VRM 或 Live2D 模型。
-    支持 PICO 系统面捕，修复部分 VRM 模型在头显里的眼睑绑定。用户可自行填写 B 站主播身份码，电脑可通过同一局域网页面传输模型或打开 OBS 透明输出。
+    修复首次安装后无法开启系统面捕的问题。首次开启时会请求 PICO 面部追踪权限，授权后即可驱动角色表情。
+    修复电脑连接网页与 OBS 透明源加载 Live2D 运行库失败的问题，使用内置大肥鱼或导入的 Live2D 模型时均适用。
   # Optional: contact email, max 155 bytes
   contact_email: ""
   # Optional: review notes, max 1000 characters
